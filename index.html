@@ -1,0 +1,116 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <script src="https://miro.com/app/static/sdk/v2/miro.js"></script>
+    <style>
+        body { font-family: sans-serif; padding: 15px; text-align: center; background: #f9f9f9; }
+        h3 { margin-top: 0; color: #333; font-size: 18px; }
+        .btn { width: 100%; padding: 14px; margin-bottom: 12px; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 14px; transition: 0.2s; }
+        .btn-primary { background: #4262ff; color: white; }
+        .btn-primary:hover { background: #354fc4; }
+        .btn-secondary { background: #e0e4ff; color: #4262ff; }
+        .btn-secondary:hover { background: #c2caff; }
+        #flipBtn { display: none; padding: 25px; background: #ff4d4d; color: white; font-size: 20px; box-shadow: 0 4px 6px rgba(0,0,0,0.15); margin-top: 20px; border-radius: 12px; }
+        #flipBtn:active { transform: scale(0.96); }
+        #status { margin-top: 15px; color: #555; font-size: 13px; line-height: 1.5; text-align: left; background: #fff; padding: 12px; border-radius: 6px; border: 1px solid #ddd; word-break: keep-all; }
+    </style>
+</head>
+<body>
+    <h3>자유변형 플립 노트</h3>
+    <button id="createBtn" class="btn btn-primary">➕ 새 플립 메모 추가하기</button>
+    <button id="bindBtn" class="btn btn-secondary">🔗 선택한 2개(사진+메모) 묶기</button>
+    <button id="flipBtn" class="btn">🔄 뒤집기</button>
+    <div id="status">
+        <b>[사용 꿀팁]</b><br>
+        1. <b>[새 플립 추가]</b>를 누르면 앞/뒷면이 연결된 메모가 추가됩니다.<br>
+        2. <b>[뒤집기]</b>를 누르면 <b>크기는 원래대로 유지</b>된 채 위치만 교환됩니다!<br>
+        3. 오답 사진을 쓰고 싶다면, <b>사진 1장 + 빈 메모 1개</b>를 같이 클릭하고 <b>[묶기]</b>를 누르세요.
+    </div>
+    <script>
+        function getPairs() { return JSON.parse(localStorage.getItem('miro_flip_pairs') || '{}'); }
+        function savePair(id1, id2) {
+            const pairs = getPairs();
+            pairs[id1] = id2; pairs[id2] = id1;
+            localStorage.setItem('miro_flip_pairs', JSON.stringify(pairs));
+        }
+        async function initApp() {
+            if (!window.location.search.includes('panel=1')) {
+                miro.board.ui.on('icon:click', async () => {
+                    await miro.board.ui.openPanel({pageUrl: '?panel=1'});
+                });
+                return;
+            }
+            document.getElementById('createBtn').addEventListener('click', async () => {
+                const viewport = await miro.board.viewport.get();
+                const x = viewport.x + viewport.width / 2;
+                const y = viewport.y + viewport.height / 2;
+                const w = 250; const h = 150;
+                const front = await miro.board.createShape({
+                    content: '<p><b>앞면</b></p>',
+                    shape: 'rectangle', x: x, y: y, width: w, height: h,
+                    style: { fillColor: '#FFE599', textAlign: 'center', textAlignVertical: 'middle' }
+                });
+                const back = await miro.board.createShape({
+                    content: '<p><b>뒷면</b></p>',
+                    shape: 'rectangle', x: -999999, y: -999999, width: w, height: h,
+                    style: { fillColor: '#C9DAF8', textAlign: 'center', textAlignVertical: 'middle' }
+                });
+                savePair(front.id, back.id);
+                await miro.board.deselect();
+                await miro.board.select({id: front.id});
+            });
+            document.getElementById('bindBtn').addEventListener('click', async () => {
+                const selection = await miro.board.getSelection();
+                if (selection.length !== 2) {
+                    alert("반드시 딱 2개의 아이템을 동시 선택하고 눌러주세요!");
+                    return;
+                }
+                const front = selection[0];
+                const back = selection[1];
+                back.x = -999999; back.y = -999999;
+                await back.sync();
+                savePair(front.id, back.id);
+                await miro.board.deselect();
+                await miro.board.select({id: front.id});
+                alert("두 아이템이 앞/뒷면으로 묶였습니다!");
+            });
+            miro.board.ui.on('selection:update', async (event) => {
+                const items = event.items;
+                const flipBtn = document.getElementById('flipBtn');
+                if (items.length === 1 && getPairs()[items[0].id]) {
+                    flipBtn.style.display = 'block';
+                } else {
+                    flipBtn.style.display = 'none';
+                }
+            });
+            document.getElementById('flipBtn').addEventListener('click', async () => {
+                const selection = await miro.board.getSelection();
+                if (selection.length !== 1) return;
+                const current = selection[0];
+                const partnerId = getPairs()[current.id];
+                if (!partnerId) return;
+                try {
+                    const partner = await miro.board.getById(partnerId);
+                    partner.x = current.x;
+                    partner.y = current.y;
+                    current.x = -999999;
+                    current.y = -999999;
+                    await current.sync();
+                    await partner.sync();
+                    await miro.board.deselect();
+                    await miro.board.select({id: partner.id});
+                } catch (e) {
+                    alert("연결된 반대편 아이템이 삭제되었습니다.");
+                    const newPairs = getPairs();
+                    delete newPairs[current.id];
+                    localStorage.setItem('miro_flip_pairs', JSON.stringify(newPairs));
+                    document.getElementById('flipBtn').style.display = 'none';
+                }
+            });
+        }
+        initApp();
+    </script>
+</body>
+</html>
